@@ -20,6 +20,7 @@ STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 FILES = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
 GUILD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'guild.json')
 MAX_BODY = 64 << 10
+MIN_LEVEL = 60      # lower-level guild members aren't listed
 PER_MIN = 40        # plans per visitor per minute
 HEADERS = {
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; "
@@ -146,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {'ok': True})
         if path == '/api/meta':
             g = self.server.guild
-            return self._send(200, {'guild': g['guild'], 'members': members(g), 'settings': g.get('raid'),
+            return self._send(200, {'guild': g['guild'], 'members': [m for m in members(g) if m['level'] >= MIN_LEVEL], 'settings': g.get('raid'),
                                     'specs': P.spec_list(), 'raids': P.raid_list()})
         if path in FILES:
             name, ctype = FILES[path]

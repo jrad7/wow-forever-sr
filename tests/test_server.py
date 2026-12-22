@@ -59,7 +59,7 @@ class Http(unittest.TestCase):
         return r, data
 
     def test_pages(self):
-        p = mock.patch.object(W, 'guild_roster', return_value=[{'name': 'Ann Bee'}])
+        p = mock.patch.object(W, 'guild_roster', return_value=[{'name': 'Ann Bee', 'level': 60}, {'name': 'Alt Bee', 'level': 59}])
         p.start()
         self.addCleanup(p.stop)
         for path in ('/', '/app.js', '/style.css', '/healthz', '/api/meta'):
@@ -67,6 +67,7 @@ class Http(unittest.TestCase):
             self.assertEqual(r.status, 200, path)
             self.assertTrue(data)
             self.assertIn("script-src 'self'", r.getheader('Content-Security-Policy'))
+        self.assertEqual([m['name'] for m in json.loads(self.req('GET', '/api/meta')[1])['members']], ['Ann Bee'])
         for path in ('/../server.py', '/server.py', '/static/app.js', '/api/plan'):
             self.assertEqual(self.req('GET', path)[0].status, 404, path)
 

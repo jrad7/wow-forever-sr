@@ -7,7 +7,7 @@ A small website that suggests which raid drops to soft-reserve in Barrow Deeps, 
 - **Gear** comes from the Blizzard armory (a link, or "First Last" for US characters). Equipped gear only, as of the last logout.
 - **Rankings and drop chances** come from Wowhead's WoW Forever guides and tooltips.
 - **Competition** comes from a softres.it link, its CSV export, or pasted `Player - Item` lines.
-- **Members** pick their name from the guild roster, which is read from the Blizzard armory and refreshed hourly.
+- **Members** pick their name from the guild roster (level 60 characters only), which is read from the Blizzard armory and refreshed hourly.
 - **Raid settings** (raid, boss chances, reserves each, SR list) come from `guild.json`, so they survive restarts and sleep. Visitors can
   try other settings for themselves, and *Copy link with these raid settings* shares a one-off variation.
 

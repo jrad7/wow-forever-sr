@@ -76,7 +76,7 @@ function render(){
   const r=raid(), P=R&&!R.error?R:null, specs=P?M.specs.filter(s=>s.class===P.character.class):[];
   const opt=(v,t,sel)=>`<option value="${esc(v)}" ${sel?'selected':''}>${esc(t)}</option>`;
   $('app').innerHTML=`<div class="controls">
-    <label>Your character<select id="member"><option value="">Choose…</option>${M.members.map(m=>opt(m.name,m.name+(m.class?' · '+m.class[0].toUpperCase()+m.class.slice(1):'')+(m.level&&m.level<60?' ('+m.level+')':''),!S.other&&m.name===S.who)).join('')}
+    <label>Your character<select id="member"><option value="">Choose…</option>${M.members.map(m=>opt(m.name,m.name+(m.class?' · '+m.class[0].toUpperCase()+m.class.slice(1):''),!S.other&&m.name===S.who)).join('')}
       <option value="*" ${S.other?'selected':''}>Not listed: type a name…</option></select></label>
     ${S.other?`<label>Armory link, or "First Last" (US)<input id="who" autocomplete="off" spellcheck="false" placeholder="First Last" value="${esc(S.who)}"></label>`:''}
     ${specs.length?`<label>Spec<select id="spec">${specs.map(s=>opt(s.key,s.label,s.key===P.spec)).join('')}</select></label>`:''}
