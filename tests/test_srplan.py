@@ -73,6 +73,13 @@ class Parsing(unittest.TestCase):
         self.assertEqual(it['stats'], {'sta': 21, 'hit': 1.1, 'sp': 22, 'heal': 22})
         self.assertEqual((it['slot'], it['ilvl'], it['dropChance'], len(it['unvalued'])), ('head', 70, .1105, 1))
 
+    def test_roster(self):
+        c = {'name': 'Ann', 'surname': 'Bee', 'level': 60, 'class': {'slug': 'mage'}}
+        d = {'data': {'Guild': {'roster': [{'character': {**c, 'name': 'Zed', 'class': None}}, {'character': c}]}}}
+        self.assertEqual(W.parse_roster(d), [{'name': 'Ann Bee', 'class': 'mage', 'level': 60}, {'name': 'Zed Bee', 'class': '', 'level': 60}])
+        for bad in ({'data': {'Guild': None}}, {'data': {'Guild': {'roster': []}}}, {}):
+            self.assertRaises(W.WebError, W.parse_roster, bad)
+
     def test_armory_links(self):
         self.assertEqual(W.armory_ref('https://worldofwarcraft.blizzard.com/en-gb/forever/eu/armory/character/ann-bee/?x=1'), ('eu', 'ann-bee'))
         self.assertEqual(W.armory_ref('Ann Beë'), ('us', 'ann-beë'))

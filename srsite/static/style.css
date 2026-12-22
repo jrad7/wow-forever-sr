@@ -48,3 +48,4 @@ tbody tr:hover td{background:#1c2130}
 input.w70{width:70px}
 @media(max-width:640px){main{padding:12px 12px 40px}input,select,#srText{font-size:16px}.controls label:has(#who){width:100%}.picks{grid-template-columns:1fr}}
 .controls label{min-width:0;max-width:100%}select{max-width:100%}
+details.controls>summary{margin:0;color:var(--text)}details.controls[open]>summary{margin-bottom:10px}

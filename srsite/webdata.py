@@ -19,20 +19,25 @@ CACHE = os.environ.get('SR_CACHE_DIR') or os.path.join(os.path.dirname(os.path.d
 GUIDE = 'https://www.wowhead.com/forever/guide/'
 TOOLTIP = 'https://nether.wowhead.com/forever/tooltip/item/'
 ARMORY = 'https://worldofwarcraft.blizzard.com/en-us/forever/{region}/armory/character/{slug}'
+GUILD_PAGE = 'https://worldofwarcraft.blizzard.com/en-us/forever/{region}/armory/guild/{slug}'
+GRAPHQL = 'https://worldofwarcraft.blizzard.com/en-us/graphql'
+# The armory guild page's own roster query. Blizzard only accepts registered queries, so this ID can go stale when they
+# update their site; to refresh it, copy sha256Hash from the GetGuildRoster request the page makes.
+ROSTER_QUERY = '5f32b85faa248d321a08645d470fb38b82be64b9abd8b5b5fd2816620546794b'
 SOFTRES_CSV = 'https://softres.it/api/raid/{id}/csv'
 DAY = 86400
 MAX_BYTES = 8 << 20
 FETCHES_PER_MIN = 900             # ceiling on outgoing requests, across all users
 _locks, _locks_guard = {}, threading.Lock()
 _slots, _recent = threading.BoundedSemaphore(6), collections.deque()
-_armory_cache = {}
+_armory_cache, _softres_cache = {}, {}
 
 
 class WebError(Exception):
     pass
 
 
-def fetch(url):
+def fetch(url, data=None, headers=None):
     with _locks_guard:
         now = time.monotonic()
         while _recent and now - _recent[0] > 60:
@@ -40,7 +45,7 @@ def fetch(url):
         if len(_recent) >= FETCHES_PER_MIN:
             raise WebError('Too many lookups right now. Try again in a minute.')
         _recent.append(now)
-    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': '*/*'})
+    req = urllib.request.Request(url, data, {'User-Agent': 'Mozilla/5.0', 'Accept': '*/*', **(headers or {})})
     try:
         with _slots, urllib.request.urlopen(req, timeout=20) as r:
             return r.read(MAX_BYTES).decode('utf-8', 'replace')
@@ -178,6 +183,36 @@ def armory(text):
     return char
 
 
+def parse_roster(d):
+    try:
+        out = []
+        for m in d['data']['Guild']['roster']:
+            c = m['character']
+            out.append({'name': ' '.join(x for x in (c['name'], c.get('surname')) if x), 'class': (c.get('class') or {}).get('slug') or '',
+                        'level': c.get('level') or 0})
+    except (KeyError, TypeError) as e:
+        raise WebError("Couldn't read the guild roster from the armory") from e
+    if not out:
+        raise WebError('The armory lists no members for that guild')
+    return sorted(out, key=lambda c: c['name'].lower())
+
+
+def guild_roster(name, region='us'):
+    """[{'name', 'class', 'level'}] for a Forever guild, from the Blizzard armory (refreshed hourly)."""
+    slug = '-'.join(re.findall(r'\w+', name.lower().replace("'", '')))
+
+    def load():
+        body = {'operationName': 'GetGuildRoster', 'extensions': {'persistedQuery': {'version': 1, 'sha256Hash': ROSTER_QUERY}},
+                'variables': {'guild': {'nameSlug': slug, 'region': region}, 'showMessageOfTheDay': False, 'showRoles': False}}
+        page = GUILD_PAGE.format(region=region, slug=urllib.parse.quote(slug))   # the referring page selects the game version
+        raw = fetch(GRAPHQL, json.dumps(body).encode(), {'Content-Type': 'application/json', 'Referer': page})
+        try:
+            return parse_roster(json.loads(raw))
+        except ValueError as e:
+            raise WebError("Couldn't read the guild roster from the armory") from e
+    return cached(f'roster_{region}_{slug}', 3600, load)
+
+
 # ---------------------------------------------------------------- softres.it
 
 def softres_csv(text):
@@ -185,6 +220,9 @@ def softres_csv(text):
     m = re.search(r'softres\.it/(?:raid/)?([A-Za-z0-9]+)', text)
     if not m:
         raise WebError('Not a softres.it raid link')
+    hit = _softres_cache.get(m.group(1))
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
     try:
         raw = fetch(SOFTRES_CSV.format(id=m.group(1)))
     except WebError as e:
@@ -194,4 +232,7 @@ def softres_csv(text):
             raw = json.loads(raw)
         except ValueError:
             pass
-    return html.unescape(raw)
+    if len(_softres_cache) > 100:
+        _softres_cache.clear()
+    _softres_cache[m.group(1)] = (time.time(), html.unescape(raw))
+    return _softres_cache[m.group(1)][1]

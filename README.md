@@ -1,4 +1,4 @@
-# Soft Reserve Helper for WoW Forever
+# Forever Blastin soft reserves
 
 A small website that suggests which raid drops to soft-reserve in Barrow Deeps, Hyjal Summit and Onyxia's Lair. It scores every drop:
 
@@ -7,7 +7,15 @@ A small website that suggests which raid drops to soft-reserve in Barrow Deeps, 
 - **Gear** comes from the Blizzard armory (a link, or "First Last" for US characters). Equipped gear only, as of the last logout.
 - **Rankings and drop chances** come from Wowhead's WoW Forever guides and tooltips.
 - **Competition** comes from a softres.it link, its CSV export, or pasted `Player - Item` lines.
-- **Raid leaders** can set the boss chances and SR list once, press *Copy link with these raid settings*, and post that link.
+- **Members** pick their name from the guild roster, which is read from the Blizzard armory and refreshed hourly.
+- **Raid settings** (raid, boss chances, reserves each, SR list) come from `guild.json`, so they survive restarts and sleep. Visitors can
+  try other settings for themselves, and *Copy link with these raid settings* shares a one-off variation.
+
+## Change the raid settings
+
+On the dashboard's Soft reserves tab, set up the raid and press **Publish these raid settings to the guild site**. It commits `guild.json` and
+pushes, and the host redeploys. From another device, edit `guild.json` on GitHub instead. If the SR list is a softres.it link it is read
+live, so it only needs publishing once per raid.
 
 Python standard library only, no database, no accounts. Nothing visitors enter is stored on the server; their settings stay in their browser.
 

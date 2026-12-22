@@ -26,6 +26,19 @@ class Args(unittest.TestCase):
         self.assertEqual([lim.ok('a', 0), lim.ok('a', 1), lim.ok('a', 2), lim.ok('b', 2), lim.ok('a', 61)], [True, True, False, True, True])
 
 
+class Guild(unittest.TestCase):
+    def test_guild_file(self):          # also stops Render deploying a broken guild.json
+        g = V.load_guild()
+        self.assertTrue(g['guild'] and g['members'])
+
+    def test_falls_back_to_saved_members(self):
+        with mock.patch.object(W, 'guild_roster', side_effect=W.WebError('down')) as live, mock.patch('builtins.print'), \
+                mock.patch.object(V, '_roster_retry', 0.0):
+            self.assertEqual(V.members({'guild': 'X', 'members': [1]}), [1])
+            self.assertEqual(V.members({'guild': 'X'}), [])
+            self.assertEqual(live.call_count, 1)        # doesn't hammer the armory while it's down
+
+
 class Http(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -46,6 +59,9 @@ class Http(unittest.TestCase):
         return r, data
 
     def test_pages(self):
+        p = mock.patch.object(W, 'guild_roster', return_value=[{'name': 'Ann Bee'}])
+        p.start()
+        self.addCleanup(p.stop)
         for path in ('/', '/app.js', '/style.css', '/healthz', '/api/meta'):
             r, data = self.req('GET', path)
             self.assertEqual(r.status, 200, path)

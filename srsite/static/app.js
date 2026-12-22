@@ -8,18 +8,23 @@ const num=(v,d)=>{v=parseFloat(v);return isNaN(v)?d:v};
 const SR_LINK_MAX=1200;   // Discord cuts messages at 2000 characters
 
 let saved={}; try{saved=JSON.parse(localStorage.sr||'{}')}catch{}
-const S=Object.assign({who:'',specs:{},builds:{},raid:'barrow',kills:{},srs:2,dup:false,open:3,sr:{}},saved);
-let M=null,R=null,busy=false,seq=0,linkMsg='';
+// Only who you are is remembered. Raid settings always start from what the raid leader published.
+const S={who:saved.who||'',other:!!saved.other,specs:saved.specs||{},builds:saved.builds||{},raid:'barrow',kills:{},srs:2,dup:false,open:3,sr:{}};
+let M=null,R=null,busy=false,seq=0,linkMsg='',changed=false;
 const key=()=>S.who.trim().toLowerCase();
 const raid=()=>M.raids.find(r=>r.key===S.raid)||M.raids[0];
 const kill=b=>(S.kills[S.raid]||{})[b.name]??Math.round(b.kill*100);
-const save=()=>{try{localStorage.sr=JSON.stringify(S)}catch{}};
+const save=()=>{try{localStorage.sr=JSON.stringify({who:S.who,other:S.other,specs:S.specs,builds:S.builds})}catch{}};
 
+function usePublished(){
+  const g=M.settings; S.kills={}; S.sr={}; S.srs=2; S.dup=false; S.open=3; S.raid=M.raids[0].key; changed=false;
+  if(g){S.raid=g.raid;S.kills[g.raid]={...g.kills};S.srs=g.srs;S.dup=g.allow_dup;S.open=g.open_rollers;S.sr[g.raid]=g.sr_text}
+}
 // Raid settings travel in the part of the link after '#', which browsers never send to the server.
 function readLink(){
   const q=new URLSearchParams(location.hash.slice(1)), r=M.raids.find(x=>x.key===q.get('raid'));
   if(!r) return;
-  S.raid=r.key;
+  S.raid=r.key; changed=true;
   const k=(q.get('kills')||'').split('.');
   if(k.length===r.bosses.length) S.kills[r.key]=Object.fromEntries(r.bosses.map((b,i)=>[b.name,Math.min(100,Math.max(0,num(k[i],0)))]));
   S.srs=Math.min(5,Math.max(1,num(q.get('srs'),2))); S.dup=q.get('stack')==='1'; S.open=Math.min(39,Math.max(0,num(q.get('open'),3)));
@@ -35,7 +40,7 @@ function makeLink(){
 
 function results(){
   if(busy) return '<p class="muted">Working… the first lookup for a spec fetches item data from Wowhead and can take 10 seconds or so.</p>';
-  if(!R) return '<p class="muted">Enter your character above to get suggestions.</p>';
+  if(!R) return '<p class="muted">Pick your character above to get suggestions.</p>';
   if(R.error) return `<p class="neg" role="alert">${esc(R.error)}</p>`;
   const P=R, how={sim:"Wowhead's simulated gain",'sim rating':"Wowhead's rating",rating:"Wowhead's rating blended with stats",stats:'stats only'};
   const comp=c=>c.competitors.length?`<span title="${esc(c.competitors.join(', '))}">${c.competitors.length} other${c.competitors.length>1?'s':''}</span>`:'<span class="muted">none</span>';
@@ -60,15 +65,24 @@ function results(){
   return h;
 }
 
+let setupOpen=false;
+function summary(){
+  const r=raid(), n=r.bosses.filter(b=>kill(b)>=50).length;
+  return `${r.name}: expecting ${n===r.bosses.length?'a full clear':n+' of '+r.bosses.length+' bosses'} · ${S.srs} reserve${S.srs===1?'':'s'} each · ${(S.sr[r.key]||'').trim()?'SR list loaded':'no SR list'}`+
+    (changed||!M.settings?'':` · set by the raid leader ${ago(M.settings.updated)}`);
+}
+
 function render(){
   const r=raid(), P=R&&!R.error?R:null, specs=P?M.specs.filter(s=>s.class===P.character.class):[];
   const opt=(v,t,sel)=>`<option value="${esc(v)}" ${sel?'selected':''}>${esc(t)}</option>`;
   $('app').innerHTML=`<div class="controls">
-    <label>Your character: armory link, or "First Last" (US)<input id="who" autocomplete="off" spellcheck="false" placeholder="First Last" value="${esc(S.who)}"></label>
+    <label>Your character<select id="member"><option value="">Choose…</option>${M.members.map(m=>opt(m.name,m.name+(m.class?' · '+m.class[0].toUpperCase()+m.class.slice(1):'')+(m.level&&m.level<60?' ('+m.level+')':''),!S.other&&m.name===S.who)).join('')}
+      <option value="*" ${S.other?'selected':''}>Not listed: type a name…</option></select></label>
+    ${S.other?`<label>Armory link, or "First Last" (US)<input id="who" autocomplete="off" spellcheck="false" placeholder="First Last" value="${esc(S.who)}"></label>`:''}
     ${specs.length?`<label>Spec<select id="spec">${specs.map(s=>opt(s.key,s.label,s.key===P.spec)).join('')}</select></label>`:''}
     ${P&&P.builds.length?`<label>Build<select id="build">${P.builds.map(b=>opt(b,b,b===P.build)).join('')}</select></label>`:''}
     <button class="primary" id="go">Suggest reserves</button></div>
-  <div class="controls block"><div class="row">
+  <details class="controls block" ${setupOpen||!M.settings?'open':''} id="setup"><summary>${esc(summary())}</summary><div class="row">
     <label>Raid<select id="raid">${M.raids.map(x=>opt(x.key,`${x.name} (${x.size})`,x===r)).join('')}</select></label>
     <label>How far will you get?<select id="far"><option value="">Set by boss below</option><option value="all">Full clear</option>
       ${r.bosses.slice(0,-1).map((b,i)=>`<option value="${i+1}">First ${i+1}: through ${esc(b.name)}</option>`).join('')}<option value="reset">Reset to a rough guess</option></select></label>
@@ -76,10 +90,11 @@ function render(){
     <label class="chk" title="Your raid lets you put two or more reserves on one item for extra rolls"><input type="checkbox" id="dup" ${S.dup?'checked':''}> Can stack on one item</label>
     <label title="If nobody reserves an item, how many others would roll on it? A reserve is worth less when you'd probably win the item anyway.">Others rolling if unreserved<input type="number" id="open" min="0" max="39" value="${S.open}"></label></div>
     <p class="hint">Chance each boss dies this lockout (%)${r.locked.length?'. The last '+r.locked.length+' bosses need The Watchers reputation, so they start at 0':''}</p>
-    <div class="bosses">${r.bosses.map(b=>`<label><input type="number" min="0" max="100" data-boss="${esc(b.name)}" value="${kill(b)}"> ${esc(b.name)}</label>`).join('')}</div></div>
+    <div class="bosses">${r.bosses.map(b=>`<label><input type="number" min="0" max="100" data-boss="${esc(b.name)}" value="${kill(b)}"> ${esc(b.name)}</label>`).join('')}</div>
   <details ${S.sr[r.key]?'open':''}><summary>Current SR list for ${esc(r.name)} (competition)</summary>
     <textarea id="srText" spellcheck="false" placeholder="Paste a softres.it link, its CSV export, or lines like:&#10;Playername - Item name">${esc(S.sr[r.key]||'')}</textarea></details>
-  <p><button id="copy">Copy link with these raid settings</button> <span class="hint" id="copied">${esc(linkMsg||'For the raid leader: shares the raid, boss chances and SR list, not your character.')}</span></p>
+  <p><button id="copy">Copy link with these raid settings</button> <span class="hint" id="copied">${esc(linkMsg||'For the raid leader: shares the raid, boss chances and SR list, not your character.')}</span></p></details>
+  ${changed&&M.settings?`<p class="hint">You've changed the raid settings, for yourself only. <button id="undo">Use the raid leader's settings</button></p>`:''}
   <div id="results" aria-live="polite">${results()}</div>`;
   bind();
 }
@@ -99,15 +114,19 @@ async function run(){
 }
 
 function bind(){
-  const on=(id,f)=>{const e=$(id); if(e) e.onchange=()=>{f(e);run()}};
+  const onAny=(id,f,raidSetting)=>{const e=$(id); if(e) e.onchange=()=>{f(e);if(raidSetting)changed=true;run()}};
+  $('setup').ontoggle=e=>{if(e.target===$('setup'))setupOpen=e.target.open};
+  $('member').onchange=e=>{const v=e.target.value;S.other=v==='*';S.who=S.other?'':v;run();if(S.other)$('who').focus()};
+  if($('undo')) $('undo').onclick=()=>{history.replaceState(null,'','/');usePublished();run()};
+  const on=(id,f)=>onAny(id,f,false), set=(id,f)=>onAny(id,f,true);
   on('who',e=>S.who=e.value); on('spec',e=>{S.specs[key()]=e.value;delete S.builds[key()]}); on('build',e=>S.builds[key()]=e.value);
-  on('raid',e=>S.raid=e.value); on('srs',e=>S.srs=Math.min(5,Math.max(1,Math.round(num(e.value,2))))); on('dup',e=>S.dup=e.checked);
-  on('open',e=>S.open=Math.min(39,Math.max(0,num(e.value,3)))); on('srText',e=>S.sr[S.raid]=e.value);
+  set('raid',e=>S.raid=e.value); set('srs',e=>S.srs=Math.min(5,Math.max(1,Math.round(num(e.value,2))))); set('dup',e=>S.dup=e.checked);
+  set('open',e=>S.open=Math.min(39,Math.max(0,num(e.value,3)))); set('srText',e=>S.sr[S.raid]=e.value);
   const bosses=[...document.querySelectorAll('[data-boss]')], setK=f=>S.kills[S.raid]=Object.fromEntries(bosses.map((b,i)=>[b.dataset.boss,f(b,i)]));
-  bosses.forEach(b=>b.onchange=()=>{setK(x=>Math.min(100,Math.max(0,num(x.value,0))));run()});
-  on('far',e=>{if(e.value==='reset')delete S.kills[S.raid];else if(e.value)setK((b,i)=>e.value==='all'||i<+e.value?95:0)});
-  $('go').onclick=()=>{S.who=$('who').value;run()};
-  $('who').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur()}};
+  bosses.forEach(b=>b.onchange=()=>{setK(x=>Math.min(100,Math.max(0,num(x.value,0))));changed=true;run()});
+  set('far',e=>{if(e.value==='reset')delete S.kills[S.raid];else if(e.value)setK((b,i)=>e.value==='all'||i<+e.value?95:0)});
+  $('go').onclick=()=>{if($('who'))S.who=$('who').value;run()};
+  if($('who')) $('who').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur()}};
   $('copy').onclick=async()=>{
     const l=makeLink(), extra=l.long?' The SR list is too long to fit, so it was left out. Use a softres.it link instead of pasted rows to include it.':'';
     try{await navigator.clipboard.writeText(l.url);linkMsg='Link copied.'+extra}
@@ -118,7 +137,10 @@ function bind(){
 
 (async()=>{
   try{M=await (await fetch('/api/meta')).json()}catch{$('app').textContent="Couldn't reach the server. Reload in a minute.";return}
-  readLink(); if(!M.raids.find(r=>r.key===S.raid)) S.raid=M.raids[0].key;
+  if(M.guild){$('guild').textContent=M.guild;document.title='Soft Reserves · '+M.guild}
+  if(!M.members.length) S.other=true;
+  else if(S.who&&!S.other&&!M.members.find(m=>m.name===S.who)) S.other=true;
+  usePublished(); readLink();
   addEventListener('hashchange',()=>{if(!linkMsg){readLink();run()}});
   run();
 })();

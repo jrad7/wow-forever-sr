@@ -1,6 +1,6 @@
 """Web server for the soft-reserve helper:  python3 -m srsite.server   (PORT and HOST come from the environment)
 
-Stateless: nothing a visitor enters is stored. Only Wowhead pages are cached on disk.
+The guild and the raid settings everyone starts from are in guild.json. Nothing a visitor enters is stored.
 """
 import collections
 import json
@@ -13,10 +13,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from . import srplan as P
+from . import webdata as W
 from .webdata import WebError
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 FILES = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
+GUILD_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'guild.json')
 MAX_BODY = 64 << 10
 PER_MIN = 40        # plans per visitor per minute
 HEADERS = {
@@ -87,6 +89,35 @@ def plan_args(body):
         'open_rollers': _number(body.get('open_rollers', 3), 0, 39, 'Others rolling'), 'sr_text': _text(body, 'sr_text', 60000)}
 
 
+def load_guild(path=GUILD_FILE):
+    """guild.json, with the raid settings checked the same way as a visitor's."""
+    with open(path, encoding='utf-8') as f:
+        d = json.load(f)
+    r = d.get('raid')
+    if r:
+        _, a = plan_args({**r, 'armory': d['guild']})
+        unknown = set(a['kills']) - set(P.RAIDS[a['raid']]['bosses'])
+        if unknown:
+            raise BadRequest(f"guild.json has bosses that aren't in {a['raid']}: {', '.join(sorted(unknown))}")
+        d['raid'] = {'raid': a['raid'], 'kills': {b: round(p * 100) for b, p in a['kills'].items()}, 'srs': a['srs'],
+                     'allow_dup': a['allow_dup'], 'open_rollers': a['open_rollers'], 'sr_text': a['sr_text'],
+                     'updated': int(r.get('updated') or 0)}
+    return d
+
+
+def members(guild):
+    """The live roster, or the copy saved with the last publish if the armory doesn't answer."""
+    global _roster_retry
+    if time.monotonic() >= _roster_retry:
+        try:
+            return W.guild_roster(guild['guild'], guild.get('region', 'us'))
+        except WebError as e:
+            print(f'WARNING: guild roster lookup failed, using the saved copy: {e}', flush=True)
+            _roster_retry = time.monotonic() + 300
+    return guild.get('members') or []
+
+
+_roster_retry = 0.0
 limiter = Limiter(PER_MIN)
 
 
@@ -114,7 +145,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/healthz':
             return self._send(200, {'ok': True})
         if path == '/api/meta':
-            return self._send(200, {'specs': P.spec_list(), 'raids': P.raid_list()})
+            g = self.server.guild
+            return self._send(200, {'guild': g['guild'], 'members': members(g), 'settings': g.get('raid'),
+                                    'specs': P.spec_list(), 'raids': P.raid_list()})
         if path in FILES:
             name, ctype = FILES[path]
             with open(os.path.join(STATIC, name), 'rb') as f:
@@ -157,6 +190,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    guild = {'guild': '', 'members': []}
 
 
 def warm():
@@ -170,8 +204,10 @@ def warm():
 def main():
     host, port = os.environ.get('HOST', '0.0.0.0'), int(os.environ.get('PORT') or 10000)
     srv = Server((host, port), Handler)
+    srv.guild = load_guild()
     print(f'listening on {host}:{port}', flush=True)
     threading.Thread(target=warm, daemon=True).start()
+    threading.Thread(target=members, args=(srv.guild,), daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
