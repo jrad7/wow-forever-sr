@@ -252,15 +252,15 @@ SIM_BEHIND = {'BiS': 0, 'Great': 3, 'Good': 7.5, 'Optional': 14, 'Pre-raid BiS':
 
 def rating(text):
     """Normalise a guide's rank cell ("BiS Raid BiS (set)", "Near BiS", "Okay Hit", ...) or None if it isn't a rank."""
-    t = text.lower()
+    t = re.sub(r'^defensive ', '', text.lower())
     if re.match(r'(alternative\s*)?(pre|budget)', t):
         return 'Pre-raid BiS'
     if re.match(r'(general |raid |alternative |shadow |fire )?bis\b', t):
         if re.match(r'bis\W*(vs|against|in|dwarf|\((?!set))', t):
             return 'Situational'
         return 'BiS'
-    for rx, r in ((r'near bis|great|amazing|offensive great|defensive great', 'Great'), (r'good', 'Good'),
-                  (r'option|okay|alternative|bare minimum', 'Optional'), (r'situational', 'Situational')):
+    for rx, r in ((r'(near|almost|offensive) bis|(offensive )?great|amazing', 'Great'), (r'(offensive )?good', 'Good'),
+                  (r'option|okay|alternative|bare minimum|decent|fine|hit option', 'Optional'), (r'situational|against', 'Situational')):
         if re.match(rx, t):
             return r
     return None
@@ -498,6 +498,11 @@ class Valuer:
             s = it['slot']
             if s and not self.anchor.get(s):
                 self.anchor[s] = max((ep(x, w) for x in self.ranked.values() if x['slot'] == s), default=0)
+        # A guide whose best weapon is a two-hander is ranking it above main hand + off-hand pairs, not just main hands.
+        weapons = {it['slot'] for i, it in self.ranked.items() if self.rate(i) == 'BiS'}
+        if w['unit'] in ('spell power', 'healing') and 'twohand' in weapons and not weapons & {'mainhand', 'onehand'}:
+            one = max(self.anchor.get('mainhand', 0), self.anchor.get('onehand', 0))
+            self.anchor['twohand'] = max(self.anchor['twohand'], one + self.anchor.get('offhand', 0) if one else 0)
         floor = {'spell power': 25, 'healing': 45, 'attack power': 50, 'stamina': 20}[w['unit']]
         self.anchor['trinket'] = max(self.anchor.get('trinket', 0), floor)
         for i in guide['baseline']:

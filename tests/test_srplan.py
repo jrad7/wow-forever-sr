@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from srsite import srplan as S, webdata as W  # noqa: E402
@@ -57,10 +58,27 @@ class SrList(unittest.TestCase):
         self.assertFalse(S._same_player('Ann Cee', 'Ann Bee'))
 
 
+class Weapons(unittest.TestCase):
+    def gain(self, staff_rating):
+        def it(i, slot, sp):
+            return {'id': i, 'name': str(i), 'slot': slot, 'stats': {'sp': sp}, 'classes': []}
+        items = {1: it(1, 'twohand', 98), 2: it(2, 'mainhand', 94), 3: it(3, 'offhand', 18)}
+        guide = {'ranks': {1: {'rating': staff_rating}, 2: {'rating': 'Good'}, 3: {'rating': 'Good'}}, 'sims': {}, 'baseline': {}, 'builds': []}
+        with mock.patch.object(S, 'item', items.get):
+            val = S.Valuer(guide, {'unit': 'spell power', 'sp': 1}, None)
+            gear = S.Gear({'class': 'mage', 'bags': set(), 'gear': {'mainhand': {'id': 2, 'name': '2'}, 'offhand': {'id': 3, 'name': '3'}}}, val, 'mage-fire')
+            return gear.upgrade(items[1])[0]
+
+    def test_best_staff_beats_lesser_pair(self):
+        self.assertGreater(self.gain('BiS'), 0)         # even though the pair has more spell power
+        self.assertLessEqual(self.gain('Good'), 0)
+
+
 class Parsing(unittest.TestCase):
     def test_rating(self):
         for t, r in {'BiS Raid BiS (set)': 'BiS', 'BIS': 'BiS', 'BiS vs Undead': 'Situational', 'BiS (Orc)': 'Situational',
-                     'Pre-BiS': 'Pre-raid BiS', 'Near BiS - Hyjal': 'Great', 'Okay Hit': 'Optional', 'Head': None, '': None}.items():
+                     'Pre-BiS': 'Pre-raid BiS', 'Near BiS - Hyjal': 'Great', 'Almost BiS': 'Great', 'Pre-BiS/Almost BiS': 'Pre-raid BiS', 'Defensive BiS': 'BiS',
+                     'Offensive BIS': 'Great', 'Offensive Good': 'Good', 'Fine (Great Beasts)': 'Optional', 'Against Undead': 'Situational', 'Okay Hit': 'Optional', 'Head': None, '': None}.items():
             self.assertEqual(S.rating(t), r, t)
 
     def test_tooltip(self):
