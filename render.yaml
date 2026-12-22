@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: wow-forever-sr
+    runtime: python
+    plan: free
+    buildCommand: python -m unittest discover -s tests
+    startCommand: python -m srsite.server
+    healthCheckPath: /healthz
+    envVars:
+      - key: SR_CACHE_DIR
+        value: /tmp/sr-cache
