@@ -1,7 +1,29 @@
 {
  "guild": "Forever Blastin",
  "region": "us",
- "raid": null,
+ "raid": {
+  "raid": "hyjal",
+  "kills": {
+   "Bandalar": 100,
+   "Ancient of Decay": 100,
+   "Time-Lost Battalion": 100,
+   "Sylvestris Dusksong": 100,
+   "Old Gloomlurker": 100,
+   "Gharalis the Abyssal": 100,
+   "Kathris the Haunted": 100,
+   "Anara Chillwind": 100,
+   "Elder Minderel": 25,
+   "Tracker Stillwind": 25,
+   "Council of Thorns": 25,
+   "Nythus the Dreambound": 10,
+   "The Wild King": 10
+  },
+  "srs": 2,
+  "allow_dup": false,
+  "open_rollers": 3.0,
+  "sr_text": "https://softres.it/raid/mepgyYyd",
+  "updated": 1797953215
+ },
  "members": [
   {
    "name": "Aboos Abfaria",
